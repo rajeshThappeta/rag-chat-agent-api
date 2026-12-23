@@ -5,6 +5,35 @@ Node/Express backend demonstrating AI integration patterns on local Ollama model
 - **RAG**: document/PDF ingestion, chunking, embeddings and semantic search (`/api/articles`)
 - **Chat with tools**: multi-turn conversations with query rewriting and tool calling (`/api/articles/chat`)
 - **Research agent**: LangChain agent using Europe PMC, ClinicalTrials.gov and openFDA (`/api/agent/research`)
+- **Authentication**: register, login and logout with a JWT in an httpOnly cookie; article and agent routes require login (`/api/auth`)
+
+---
+
+## Getting started
+
+1. Install [Ollama](https://ollama.com) and pull the models:
+   ```bash
+   ollama pull qwen3:4b
+   ollama pull qwen3-embedding:4b
+   ```
+2. Install dependencies: `npm install`
+3. Copy `.env.example` to `.env` and fill in your values.
+4. In MongoDB Atlas, create a Vector Search index named `article_vector_index` on the `chunks` collection:
+   ```json
+   {
+     "fields": [
+       { "type": "vector", "path": "embedding", "numDimensions": 2560, "similarity": "cosine" },
+       { "type": "filter", "path": "articleId" }
+     ]
+   }
+   ```
+5. Start the server: `npm start`
+
+## Branches
+
+`main` holds the complete project. The other branches are checkpoints, each building on the previous one:
+
+`baseline` > `rag-ingestion` > `rag-retrieval` > `rag-file-upload` > `conversation-rag` > `tool-calling` > `agent-branch`
 
 ---
 
