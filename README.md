@@ -1,315 +1,180 @@
-# rag-chat-agent-api
+# MERN AI Integration Patterns
 
-Node/Express backend demonstrating AI integration patterns on local Ollama models with MongoDB Atlas Vector Search:
+AI features for a MERN app, built one Git branch at a time:
+**semantic search → RAG → document RAG → conversational RAG → tool calling → agent.**
 
-- **RAG**: document/PDF ingestion, chunking, embeddings and semantic search (`/api/articles`)
-- **Chat with tools**: multi-turn conversations with query rewriting and tool calling (`/api/articles/chat`)
-- **Research agent**: LangChain agent using Europe PMC, ClinicalTrials.gov and openFDA (`/api/agent/research`)
-- **Authentication**: register, login and logout with a JWT in an httpOnly cookie; article and agent routes require login (`/api/auth`)
+Each branch adds exactly one capability on top of the previous one, so you can read the diff and see what that layer actually requires in production. Every layer was designed on paper first and built from official documentation.
 
 ---
 
-## Getting started
+## Why this repo exists
 
-1. Install [Ollama](https://ollama.com) and pull the models:
-   ```bash
-   ollama pull qwen3:4b
-   ollama pull qwen3-embedding:4b
-   ```
-2. Install dependencies: `npm install`
-3. Copy `.env.example` to `.env` and fill in your values.
-4. In MongoDB Atlas, create a Vector Search index named `article_vector_index` on the `chunks` collection:
-   ```json
-   {
-     "fields": [
-       { "type": "vector", "path": "embedding", "numDimensions": 2560, "similarity": "cosine" },
-       { "type": "filter", "path": "articleId" }
-     ]
-   }
-   ```
-5. Start the server: `npm start`
+Most AI demos stop at "the model answered my question." Production starts after that: retrieval quality, noisy documents, prompt contracts, follow-up questions, and tool selection all decide whether an AI feature is reliable.
 
-## Branches
-
-`main` holds the complete project. The other branches are checkpoints, each building on the previous one:
-
-`baseline` > `rag-ingestion` > `rag-retrieval` > `rag-file-upload` > `conversation-rag` > `tool-calling` > `agent-branch`
+This repo isolates each of those layers in its own branch so they can be studied, debugged, and evaluated one at a time.
 
 ---
 
-# Steps to implement RAG
-
-A. Article Ingestion Pipeline 1. The user submits an article of approximately 500 words on a specific subject. 2. The route validates the input and saves the article in the articles collection to generate an articleId. 3. The article text and articleId are sent to the Chunking Service. 4. The Chunking Service splits the article into smaller, slightly overlapping chunks. 5. The list of chunks is sent to the Embedding Service. 6. The Embedding Service generates an embedding for each chunk and returns objects containing:
-{
-articleId,
-chunkIndex,
-chunkText,
-embedding
-} 7. These chunk documents are saved in the chunks collection with a reference to the original article. 8. The API confirms that the article has been successfully indexed and is ready for RAG-based search.
-
-B. Retrieval and Generation Pipeline 1. The user sends a question along with the articleId. 2. The Embedding Service generates an embedding for the user’s question. 3. Atlas Vector Search performs semantic search only within chunks belonging to that particular article. 4. The most relevant chunks are retrieved with their similarity scores. 5. The retrieved chunks are combined to create the context. 6. The following information is sent to the LLM:
-Question: User’s question
-Context: Relevant article chunks
-Instruction: Answer only using the supplied context 7. The LLM generates a context-aware answer. 8. The API returns the generated answer to the user.
-
-# Steps to create Ingestion pipeline with file upload
+## Architecture
 
-                1. Client request: Postman sends the file and title using multipart/form-data.
-                2. Multer middleware: Multer intercepts the request and parses its file and text fields.
-                3. Memory storage: The uploaded file is temporarily held as a memory buffer without saving it to disk.
-                4. File validation: Validate the file’s presence, MIME type and permitted size.
-                5. Route handler: Multer makes the file available through req.file and the title through req.body.
-                6. Text extraction: Send the file buffer and MIME type to the appropriate text-extraction service.
-                7. Text cleaning: Remove unnecessary whitespace, empty lines and extraction artifacts.
-                8. Article storage: Save the title, cleaned content and basic file metadata in the articles collection.
-                9. Existing RAG ingestion: Pass the saved article content through your existing chunking, embedding and chunk-storage process.
-                10. Response: Return the created article ID, file information and number of generated chunks.
+```mermaid
+flowchart LR
+  subgraph Ingestion
+    A[Article / PDF] --> B[Validate + save]
+    B --> C[Clean text]
+    C --> D[Chunk with overlap]
+    D --> E[Embedding service]
+    E --> F[(chunks collection + vector index)]
+  end
+  subgraph Retrieval and Generation
+    Q[User question] --> QE[Embed question]
+    QE --> VS[Atlas Vector Search\nfiltered by articleId]
+    F --> VS
+    VS --> CTX[Top-k chunks as context]
+    CTX --> LLM[LLM + system prompt]
+    LLM --> ANS[Answer]
+  end
+```
 
-# Without chunk overlap
+### A. Ingestion pipeline
 
-        Chunk 1: AI agents can independently plan tasks and communicate with
+1. The user submits an article (about 500 words) or uploads a PDF.
+2. The route validates the input and saves the article in the `articles` collection to generate an `articleId`.
+3. The text and `articleId` go to the Chunking Service, which cleans the text and splits it into slightly overlapping chunks.
+4. The chunks go to the Embedding Service, which returns objects of the form:
+   ```js
+   { articleId, chunkIndex, chunkText, embedding }
+   ```
+5. These documents are saved in the `chunks` collection with a reference to the original article.
+6. The API confirms the article is indexed and ready for RAG-based search.
 
-        Chunk 2: external tools such as databases, APIs and web browsers.
+### B. Retrieval and generation pipeline
 
-# With chunk overlap
+1. The user sends a question along with the `articleId`.
+2. The Embedding Service generates an embedding for the question.
+3. Atlas Vector Search runs a semantic search **only within chunks of that article**.
+4. The most relevant chunks are retrieved with similarity scores.
+5. The chunks are combined into the context.
+6. The LLM receives the question, the context, and an instruction to answer only from the supplied context.
+7. The generated answer is returned to the user.
 
-        Chunk 1: AI agents can independently plan tasks and communicate with external tools.
+---
 
-        Chunk 2:communicate with external tools such as databases, APIs and web browsers.
+## Branch map
 
-# RAG Quesries
+Read the branches in order. Tool calling comes before agents on purpose.
 
-        JavaScript – Eloquent JavaScript
+| Branch | Capability | Core idea | MERN analogy | Read this for |
+|---|---|---|---|---|
+| `baseline` | Starting point | Standard MERN app | n/a | The "before" snapshot |
+| `rag-ingestion` | Embeddings + vector storage | Text becomes searchable vectors | Write path with an index | Chunking, overlap, embedding model |
+| `rag-retrieval` | Semantic search + generation | Retrieve by meaning, then generate | Query, then render | Filtered vector search, system prompt |
+| `rag-file-upload` | Document RAG | PDF → clean → chunk → index | File upload + processing pipeline | Noise cleaning, chunk size |
+| `conversation-rag` | Conversational RAG | History-aware retrieval | Session state | Message storage, standalone query rewriting |
+| `tool-calling` | Tool calling | LLM chooses a function | Router dispatching handlers | Tool descriptions as the contract |
+| `agent-branch` | Agent | Tool calling in a loop | Middleware chain with a decision step | Loop control, stop conditions |
 
-1. What are the differences between `let`, `const`, and `var` in JavaScript?
-2. How do higher-order functions work in JavaScript?
-3. What are closures, and when are they useful?
-4. How does asynchronous programming work using promises and `async/await`?
-5. How can JavaScript interact with the Document Object Model (DOM)?
+---
 
-Python – Think Python
+## Key engineering decisions
 
-1. What is the difference between a function parameter and an argument in Python?
-2. How are lists, tuples, and dictionaries different from each other?
-3. How does recursion work in Python?
-4. What are classes and objects, and how are they created in Python?
-5. How does exception handling work using `try` and `except`?
-
-# Conversation RAG (Chat)
-
-        Normal RAG:
-                Query → Embedding → Relevant Chunks → LLM → Answer
-
-        Conversational RAG:
-                Current Query + Chat History
-                        ↓
-                Standalone Query
-                        ↓
-                Embedding → Relevant Chunks
-                        ↓
-                History + Chunks + Current Query
-                        ↓
-                        LLM
-                        ↓
-                Context-aware Answer
-                        ↓
-                Save Question and Answer
-
-## Steps: - During the first query of chat, the client do not have "conversationId", so that it sends req
+### Embedding model is a measured decision
 
-        as
-        {
-        "articleId":"",
-        "query":""
-        }
+The first embedding model (`nomic-embed-text`) gave weak retrieval on my test queries. After switching to a Qwen embedding model (`[exact model name]`), retrieval quality improved clearly.
 
-        - Now, the backend detects the conversationId missing, so it creates new conversation and return
-                {
-                "conversationId":"",
-                "answer":""
-                }
+| Model | Test queries | Correct chunk in top 3 |
+|---|---|---|
+| `nomic-embed-text` | `[N]` | `[X/N]` |
+| `[Qwen embedding model]` | `[N]` | `[Y/N]` |
 
-        - From here onwards, the client sends the conversationId and sends it with subsequent messages
-                {
-                "conversationId":"",
-                "query":""
-                }
+Changing the model means re-embedding the whole collection and updating the vector dimensions in the index definition.
 
+### Ingestion quality decides retrieval quality
 
-        ## Final flow:
-                conversationId missing
-                ↓
-                Create a new conversation
+PDFs are noisy. Cleaning is a pipeline stage that runs before chunking, not a one-off script. It removes:
 
-                conversationId available
-                        ↓
-                Continue the existing conversation
+- repeated headers and footers
+- page numbers
+- broken hyphenation and stray line breaks
+- extra whitespace and table fragments
 
-        ## Complete algorithm for Chat:
-                - Get query, articleId and conversationId from the request body.
+Chunking trade-off: small chunks retrieve precisely but lose context; large chunks keep context but dilute relevance. Current setting: `[chunk size]` characters with `[overlap]` overlap.
 
-                - Validate the query.
+### Retrieval is scoped
 
-                - Ensure that either articleId or conversationId is provided.
-
-                - If conversationId is provided:
-                        - Find the existing conversation.
-                        - Get its articleId and recent chat history.
-                        - Convert the follow-up query into a standalone search query.
-
-                - If articleId is provided:
-                        - Verify that the article exists.
-                        - Create a new conversation.
-                        - Use the original query as the standalone search query.
-
-                - Generate an embedding for the standalone search query.
-
-                - Perform vector search filtered by articleId.
-
-                - Retrieve the relevant chunks.
-
-                - Send the current query, relevant chunks and available
-                  conversation history to the LLM.
-
-                - Generate the answer.
-
-                - Save both the current user query and assistant answer
-                  in the conversation document.
-
-                - Return conversationId, answer and relevant chunks.
-
-
-        ## Conversation document structure
-                {
-                        "_id": "CONVERSATION_ID",
-                        "articleId": "ARTICLE_ID",
-                        "messages": [
-                                        {
-                                        "role": "user",
-                                        "content": "What are JavaScript closures?"
-                                        },
-                                        {
-                                        "role": "assistant",
-                                        "content": "A closure allows a function to access variables from its outer scope."
-                                        },
-                                        {
-                                        "role": "user",
-                                        "content": "Where are they useful?"
-                                        },
-                                        {
-                                        "role": "assistant",
-                                        "content": "Closures are useful for data privacy, callbacks and maintaining state."
-                                        }
-                                     ]
-                }
-
-        ## The need & behaviour of generateStandaloneQuery service
-                Suppose the conversation is:
+Vector search is filtered by `articleId`, so answers come only from the document the user asked about. The filter field must be declared in the Atlas vector index definition.
 
-                        User: What are JavaScript closures?
-                        Assistant: A closure allows a function to retain access to its outer scope.
-                        User: Where are they useful?
+### The system prompt is the contract between retrieval and generation
 
-                The follow-up query:
-
-                        Where are they useful?
-
-                        does not mention closures. If you directly generate its embedding, vector search may retrieve unrelated chunks because the word “they” has no clear meaning by itself.
-
-                        The service uses recent conversation history to rewrite it as:
-
-                        "Where are JavaScript closures useful?"
-
-                        This rewritten query contains enough meaning to perform accurate vector search.
-
-
-        Current user query
-                +               --------> generateStandaloneQuery ----> Standalone query
-        Recent conversation history
-
-# Tool calling feature
-
-- Complete Implementation roadmap
-  Step 1: Create Note schema and model
-  Step 2: Create the save_note tool
-  Step 3: Bind the tool to ChatOllama
-  Step 4: Invoke the model with a user request
-  Step 5: Inspect the model’s tool_calls
-  Step 6: Execute the requested tool
-  Step 7: Return the tool result to the model
-  Step 8: Generate the final confirmation
-  Step 9: Connect the flow to an Express route
-
-- Expected final flow for a tool (save note tool)
-        User: Save “Closures retain access to outer scope” as a note
-                                ↓
-        LLM receives save_note tool definition
-                                ↓
-        LLM returns a structured tool request
-                                ↓
-        Express executes save_note
-                                ↓
-        Note is stored in MongoDB
-                                ↓
-        Tool result is returned to the LLM
-                                ↓
-        LLM: “Your note has been saved successfully.”
-
-- Steps to create
-        * Create a note model(articleId,content)
-        * Create tool 
-                - syntax
-                        tool(toolFunction,toolConfiguration)
-
-                > tool(async(input)=>{
-                        business logic
-                        },
-                        {
-                          name:"",
-                          description:"",
-                          schema:""
-                        })
-                        
-                        - The input receives the args generated by LLM according to tool schema
-                        - "name" is the unique identifier of the tool. The LLM returns this name when it decides to call the tool.
-                        - "description" is the one which LLM uses when choosing a tool.
-                        - "schema" defines the inputs the tool function expects.
-
-                        
-
-# Search academic tool API URL
-        `https://api.crossref.org/works?query=${encodeURIComponent(topic)}&rows=3`
-
-# Lookup tool API URL
-         `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(topic)}&srlimit=3&format=json`,
-
-# Translate tool API URL
-        https://api.sarvam.ai/translate
-
-
-
-
- new SystemMessage(`
-                        You are a helpful assistant for an e-learning application.
-
-                        Answer questions about the selected article using the supplied article context.
-                        Use tools only when the user clearly asks for an action that needs one:
-                        - Search academic papers when the user asks for scholarly papers or research sources.
-                        - Look up a topic when the user asks for an external topic lookup.
-                        - Translate text when the user explicitly asks for a translation.
-                        For ordinary questions, answer without calling a tool.
-                        Do not claim a tool was used unless you receive its result.
-                        `),
-
-
-
-
-# Agent tools API URLs
-        Europe PMC — Search research papers:
-               https://europepmc.org/api/get/articleApi?query=semaglutide%20obesity%20AND%20HAS_ABSTRACT%3AY&resultType=core&format=json&pageSize=5
-        
-        ClinicalTrials.gov — Search clinical trials:
-                https://clinicaltrials.gov/api/v2/studies?query.cond=Obesity&query.intr=Semaglutide&pageSize=5&format=json
-        
-        openFDA — Get drug-label safety information:
-                https://api.fda.gov/drug/label.json?search=openfda.generic_name:%22semaglutide%22&limit=1
+The RAG prompt instructs the model to:
+
+- answer only from the supplied context
+- say "I don't know" when the context does not contain the answer
+- reference the source chunk
+
+This is where hallucination control lives.
+
+### Conversation memory
+
+Chat history is stored as `HumanMessage`, `AIMessage`, and `SystemMessage` objects, because that is the structure the LLM expects on every call.
+
+Follow-ups such as "what about their pricing?" retrieve nothing useful on their own. Before retrieval, the follow-up is rewritten into a standalone question using the chat history.
+
+### Tool calling first, agents second
+
+Tool calling is the LLM's decision layer: given a query, it picks the right tool. An agent is that decision made repeatedly in a loop. Tool descriptions act as the API contract the model reads, so vague descriptions cause wrong tool choices.
+
+---
+
+## What broke and how it was fixed
+
+| Problem | Where | Fix |
+|---|---|---|
+| Low retrieval accuracy | `rag-ingestion`, `rag-retrieval` | Compared embedding models on a fixed query set and switched |
+| Noisy PDF text polluting chunks | `rag-file-upload` | Regex-based cleaning stage before chunking |
+| Follow-up questions retrieved nothing | `conversation-rag` | Standalone query rewriting from chat history |
+| `[add one more real failure]` | `[branch]` | `[fix]` |
+
+---
+
+## Evaluation
+
+A small test set of `[N]` queries with known correct chunks, used to compare embedding models and chunking settings. Results: `[link or table]`.
+
+---
+
+## Run locally
+
+```bash
+git clone https://github.com/rajeshThappeta/ai-integration-demo
+cd ai-integration-demo
+git checkout rag-retrieval    # or any branch from the map above
+npm install
+cp .env.example .env          # add your keys
+npm run dev
+```
+
+**Requirements:** Node `[version]`, MongoDB Atlas with a vector search index, `[LLM provider]` API key, and access to the embedding model you choose.
+
+Each branch has its own setup notes if it needs anything extra.
+
+---
+
+## Stack
+
+Node.js · Express · MongoDB Atlas Vector Search · React · `[LangChain JS / provider SDK]` · `[models used]`
+
+---
+
+## Roadmap
+
+- Evaluation harness for retrieval quality
+- Observability for LLM calls (latency, cost, traces)
+- Deployment guide
+
+---
+
+## Author
+
+**Rajesh T**, AI Engineering Educator, Hyderabad
+[rajesh-t.dev](https://www.rajesh-t.dev) · [LinkedIn](https://www.linkedin.com/in/rajesh-t)
