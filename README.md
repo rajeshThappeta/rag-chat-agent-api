@@ -80,12 +80,12 @@ Read the branches in order. Tool calling comes before agents on purpose.
 
 ### Embedding model is a measured decision
 
-The first embedding model (`nomic-embed-text`) gave weak retrieval on my test queries. After switching to a Qwen embedding model (`[exact model name]`), retrieval quality improved clearly.
+The first embedding model (`nomic-embed-text`) gave weak retrieval on my test queries. After switching to a Qwen embedding model (`qwen3-embedding:4b`), retrieval quality improved clearly.
 
 | Model | Test queries | Correct chunk in top 3 |
 |---|---|---|
 | `nomic-embed-text` | `[N]` | `[X/N]` |
-| `[Qwen embedding model]` | `[N]` | `[Y/N]` |
+| `qwen3-embedding:4b` | `[N]` | `[Y/N]` |
 
 Changing the model means re-embedding the whole collection and updating the vector dimensions in the index definition.
 
@@ -98,7 +98,7 @@ PDFs are noisy. Cleaning is a pipeline stage that runs before chunking, not a on
 - broken hyphenation and stray line breaks
 - extra whitespace and table fragments
 
-Chunking trade-off: small chunks retrieve precisely but lose context; large chunks keep context but dilute relevance. Current setting: `[chunk size]` characters with `[overlap]` overlap.
+Chunking trade-off: small chunks retrieve precisely but lose context; large chunks keep context but dilute relevance. Current setting: 800 characters with 120 overlap.
 
 ### Retrieval is scoped
 
@@ -146,23 +146,40 @@ A small test set of `[N]` queries with known correct chunks, used to compare emb
 ## Run locally
 
 ```bash
-git clone https://github.com/rajeshThappeta/ai-integration-demo
-cd ai-integration-demo
-git checkout rag-retrieval    # or any branch from the map above
+git clone https://github.com/rajeshThappeta/rag-chat-agent-api
+cd rag-chat-agent-api
+git checkout agent-branch     # or any branch from the map above
 npm install
-cp .env.example .env          # add your keys
-npm run dev
+cp .env.example .env          # fill in your values
+npm start
 ```
 
-**Requirements:** Node `[version]`, MongoDB Atlas with a vector search index, `[LLM provider]` API key, and access to the embedding model you choose.
+**Requirements:**
 
-Each branch has its own setup notes if it needs anything extra.
+- Node.js v20 or newer
+- [Ollama](https://ollama.com) with the models pulled:
+  ```bash
+  ollama pull qwen3:4b
+  ollama pull qwen3-embedding:4b
+  ```
+- A MongoDB Atlas cluster with a Vector Search index named `article_vector_index` on the `chunks` collection:
+  ```json
+  {
+    "fields": [
+      { "type": "vector", "path": "embedding", "numDimensions": 2560, "similarity": "cosine" },
+      { "type": "filter", "path": "articleId" }
+    ]
+  }
+  ```
+- `.env` values: `DB_URL`, `PORT`, `JWT_SECRET`, and `SARVAM_API_KEY` (translation tool only)
+
+All `/api/articles` and `/api/agent` routes require login. Register and log in with `/api/auth/register` and `/api/auth/login`.
 
 ---
 
 ## Stack
 
-Node.js · Express · MongoDB Atlas Vector Search · React · `[LangChain JS / provider SDK]` · `[models used]`
+Node.js · Express · MongoDB Atlas Vector Search · React · LangChain JS · Ollama (`qwen3:4b`, `qwen3-embedding:4b`) · JWT auth
 
 ---
 
