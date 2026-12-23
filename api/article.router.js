@@ -52,16 +52,17 @@ articleRouter.post("/", async (req, res) => {
 articleRouter.post("/:articleId/search", async (req, res) => {
   //get articleId and query from req
   let articleId = req.params.articleId;
+  //validate the ID before querying the database
+  if (!Types.ObjectId.isValid(articleId)) {
+    const error = new Error("Invalid article ID");
+    error.statusCode = 400;
+    throw error;
+  }
   //check article in db
   let isArticleFound = await ArticleModel.findById(articleId);
   if (!isArticleFound) {
     const error = new Error("Article not found");
     error.statusCode = 404;
-    throw error;
-  }
-  if (!Types.ObjectId.isValid(articleId)) {
-    const error = new Error("Invalid article ID");
-    error.statusCode = 400;
     throw error;
   }
   let query = req.body.query;

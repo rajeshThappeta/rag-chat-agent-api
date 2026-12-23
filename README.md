@@ -1,3 +1,13 @@
+# rag-chat-agent-api
+
+Node/Express backend demonstrating AI integration patterns on local Ollama models with MongoDB Atlas Vector Search:
+
+- **RAG**: document/PDF ingestion, chunking, embeddings and semantic search (`/api/articles`)
+- **Chat with tools**: multi-turn conversations with query rewriting and tool calling (`/api/articles/chat`)
+- **Research agent**: LangChain agent using Europe PMC, ClinicalTrials.gov and openFDA (`/api/agent/research`)
+
+---
+
 # Steps to implement RAG
 
 A. Article Ingestion Pipeline 1. The user submits an article of approximately 500 words on a specific subject. 2. The route validates the input and saves the article in the articles collection to generate an articleId. 3. The article text and articleId are sent to the Chunking Service. 4. The Chunking Service splits the article into smaller, slightly overlapping chunks. 5. The list of chunks is sent to the Embedding Service. 6. The Embedding Service generates an embedding for each chunk and returns objects containing:

@@ -3,13 +3,19 @@ import { connect } from "mongoose";
 import { config } from "dotenv";
 import { articleRouter } from "./api/article.router.js";
 import { agentRouter } from "./api/agent.router.js";
+import { authRouter } from "./api/auth.router.js";
+import { requireAuth } from "./middlewares/auth.middleware.js";
+import cookieParser from "cookie-parser";
 config();
 const app = express();
 // body parser middleware
 app.use(express.json());
+app.use(cookieParser());
+// public auth routes
+app.use("/api/auth", authRouter);
 // article router integration
-app.use("/api/articles",articleRouter)
-app.use("/api/agent",agentRouter)
+app.use("/api/articles", requireAuth, articleRouter)
+app.use("/api/agent", requireAuth, agentRouter)
 
 async function connectDB() {
   try {
